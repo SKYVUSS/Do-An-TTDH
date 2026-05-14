@@ -10,6 +10,7 @@ class Booking {
   final double totalPrice;
   final String userEmail;
   final DateTime bookedAt;
+  final String status; // 'pending' | 'confirmed'
 
   Booking({
     required this.id,
@@ -22,7 +23,11 @@ class Booking {
     required this.totalPrice,
     required this.userEmail,
     required this.bookedAt,
+    this.status = 'pending',
   });
+
+  bool get isPending => status == 'pending';
+  bool get isConfirmed => status == 'confirmed';
 
   /// Tạo Booking từ JSON
   factory Booking.fromJson(Map<String, dynamic> json) {
@@ -38,6 +43,7 @@ class Booking {
       userEmail: json['userEmail'] ?? '',
       bookedAt:
           DateTime.parse(json['bookedAt'] ?? DateTime.now().toIso8601String()),
+      status: json['status'] ?? 'pending',
     );
   }
 

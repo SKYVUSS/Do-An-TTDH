@@ -77,21 +77,22 @@ class _CinemaMapScreenState extends State<CinemaMapScreen> {
         return;
       }
 
-      // Dùng LocationAccuracy.low để nhanh hơn trên emulator
+      // Dùng LocationAccuracy.high để lấy GPS thật từ thiết bị
       Position? pos;
       try {
         pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.low,
-          timeLimit: const Duration(seconds: 20),
+          desiredAccuracy: LocationAccuracy.high,
+          forceAndroidLocationManager: false,
+          timeLimit: const Duration(seconds: 30),
         );
       } catch (_) {
         // Fallback: stream lấy vị trí đầu tiên
         try {
           pos = await Geolocator.getPositionStream(
             locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.low,
+              accuracy: LocationAccuracy.high,
             ),
-          ).first.timeout(const Duration(seconds: 10));
+          ).first.timeout(const Duration(seconds: 15));
         } catch (_) {}
       }
 
@@ -104,11 +105,32 @@ class _CinemaMapScreenState extends State<CinemaMapScreen> {
         });
         _mapController.move(LatLng(pos.latitude, pos.longitude), 13.0);
       } else {
-        setState(() => _loadingLocation = false);
+        // Fallback: dùng vị trí mặc định Nguyên Xá Nhổn khi không lấy được GPS (emulator)
+        const defaultLat = 21.0535;
+        const defaultLng = 105.7665;
+        final fallbackPos = Position(
+          latitude: defaultLat,
+          longitude: defaultLng,
+          timestamp: DateTime.now(),
+          accuracy: 0,
+          altitude: 0,
+          altitudeAccuracy: 0,
+          heading: 0,
+          headingAccuracy: 0,
+          speed: 0,
+          speedAccuracy: 0,
+        );
+        setState(() {
+          _userPosition = fallbackPos;
+          _loadingLocation = false;
+          _nearestCinema = _findNearest(fallbackPos);
+        });
+        _mapController.move(const LatLng(defaultLat, defaultLng), 13.0);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-                content: Text('Không lấy được vị trí. Thử lại sau.')),
+                content: Text('Dùng vị trí mặc định: Nguyên Xá Nhổn'),
+                duration: Duration(seconds: 3)),
           );
         }
       }

@@ -4,12 +4,18 @@ class User {
   final String password;
   final String? name;
   final List<int> favoriteMovies;
+  final String role; // 'customer' | 'admin'
+  final bool isActive;
+
+  bool get isAdmin => role == 'admin';
 
   User({
     required this.email,
     required this.password,
     this.name,
     this.favoriteMovies = const [],
+    this.role = 'customer',
+    this.isActive = true,
   });
 
   /// Tạo User từ JSON
@@ -19,6 +25,8 @@ class User {
       password: json['password'] ?? '',
       name: json['name'],
       favoriteMovies: List<int>.from(json['favoriteMovies'] ?? []),
+      role: json['role'] ?? 'customer',
+      isActive: (json['isActive'] ?? 1) == 1,
     );
   }
 
@@ -28,5 +36,7 @@ class User {
         'password': password,
         'name': name,
         'favoriteMovies': favoriteMovies,
+        'role': role,
+        'isActive': isActive ? 1 : 0,
       };
 }

@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:media_kit/media_kit.dart';
 import 'screens/home_screen.dart';
 import 'screens/detail_screen.dart';
 import 'screens/favorite_screen.dart';
@@ -9,13 +7,13 @@ import 'screens/profile_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
 import 'screens/cinema_map_screen.dart';
+import 'screens/admin/admin_screen.dart';
 import 'models/movie.dart';
 import 'utils/constants.dart';
 import 'services/auth_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
   runApp(const MyApp());
 }
 
@@ -68,9 +66,48 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   int _selectedIndex = 0;
+  bool _sessionChecked = false;
+  bool _isAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSession();
+  }
+
+  Future<void> _checkSession() async {
+    try {
+      final user = await AuthService.getCurrentUser();
+      if (mounted) {
+        setState(() {
+          _isAdmin = user?.isAdmin ?? false;
+          _sessionChecked = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _sessionChecked = true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (!_sessionChecked) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(
+            child: CircularProgressIndicator(color: AppColors.secondary)),
+      );
+    }
+
+    if (_isAdmin) {
+      return AdminApp(
+        onLogout: () async {
+          await AuthService.logout();
+          if (mounted) setState(() => _isAdmin = false);
+        },
+      );
+    }
+
     return Scaffold(
       body: [
         HomeScreen(
@@ -81,41 +118,86 @@ class _MainAppState extends State<MainApp> {
         const SearchScreen(),
         const CinemaMapScreen(),
         const FavoriteScreen(),
-        const ProfileScreen(),
+        ProfileScreen(onAuthChanged: _checkSession),
       ][_selectedIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        backgroundColor: AppColors.primary,
-        currentIndex: _selectedIndex,
-        unselectedItemColor: AppColors.textSecondary,
-        selectedItemColor: AppColors.secondary,
-        type: BottomNavigationBarType.fixed,
-        onTap: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home),
-            label: 'Trang chủ',
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF181818),
+          border: Border(
+            top: BorderSide(
+              color: Colors.white.withOpacity(0.07),
+              width: 1,
+            ),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search),
-            label: 'Tìm kiếm',
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.5),
+              blurRadius: 20,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 60,
+            child: Row(
+              children: [
+                _buildNavItem(
+                    0, Icons.home_rounded, Icons.home_outlined, 'Trang chủ'),
+                _buildNavItem(
+                    1, Icons.search_rounded, Icons.search_rounded, 'Tìm kiếm'),
+                _buildNavItem(
+                    2, Icons.map_rounded, Icons.map_outlined, 'Bản đồ'),
+                _buildNavItem(3, Icons.favorite_rounded,
+                    Icons.favorite_border_rounded, 'Yêu thích'),
+                _buildNavItem(4, Icons.person_rounded,
+                    Icons.person_outline_rounded, 'Hồ sơ'),
+              ],
+            ),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.map),
-            label: 'Bản đồ',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.favorite),
-            label: 'Yêu thích',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person),
-            label: 'Hồ sơ',
-          ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavItem(
+      int index, IconData activeIcon, IconData inactiveIcon, String label) {
+    final isSelected = _selectedIndex == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _selectedIndex = index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppColors.secondary.withOpacity(0.15)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Icon(
+                isSelected ? activeIcon : inactiveIcon,
+                color:
+                    isSelected ? AppColors.secondary : AppColors.textSecondary,
+                size: 22,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                color:
+                    isSelected ? AppColors.secondary : AppColors.textSecondary,
+                fontSize: 10,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

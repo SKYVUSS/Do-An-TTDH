@@ -1,73 +1,42 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user.dart';
+import 'database_service.dart';
 
 /// Service xác thực người dùng
 class AuthService {
-  static const String _usersKey = 'registered_users';
   static const String _loggedInUserKey = 'logged_in_user';
 
   /// Đăng ký tài khoản mới
   static Future<void> register(String email, String password,
       {String? name}) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final String? usersJson = prefs.getString(_usersKey);
-
-      List<User> users = [];
-      if (usersJson != null) {
-        final List<dynamic> decoded = jsonDecode(usersJson);
-        users = decoded.map((u) => User.fromJson(u)).toList();
-      }
-
-      // Kiểm tra email đã tồn tại
-      if (users.any((u) => u.email == email)) {
-        throw Exception('Email đã được đăng ký.');
-      }
-
-      final newUser = User(
-        email: email,
-        password: password,
-        name: name,
-        favoriteMovies: [],
-      );
-
-      users.add(newUser);
-
-      final usersEncoded = jsonEncode(users.map((u) => u.toJson()).toList());
-      await prefs.setString(_usersKey, usersEncoded);
-
-      // Tự động đăng nhập sau khi đăng ký
-      await login(email, password);
-    } catch (e) {
-      rethrow;
+    final existing = await DatabaseService.getUserByEmail(email);
+    if (existing != null) {
+      throw Exception('Email đã được đăng ký.');
     }
+
+    final newUser = User(
+      email: email,
+      password: password,
+      name: name,
+      favoriteMovies: [],
+    );
+
+    await DatabaseService.insertUser(newUser);
+
+    // Tự động đăng nhập sau khi đăng ký
+    await login(email, password);
   }
 
   /// Đăng nhập
   static Future<User> login(String email, String password) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final String? usersJson = prefs.getString(_usersKey);
+    final user = await DatabaseService.loginUser(email, password);
+    if (user == null) throw Exception('Email hoặc mật khẩu không đúng.');
 
-      List<User> users = [];
-      if (usersJson != null) {
-        final List<dynamic> decoded = jsonDecode(usersJson);
-        users = decoded.map((u) => User.fromJson(u)).toList();
-      }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_loggedInUserKey, jsonEncode(user.toJson()));
 
-      final user = users.firstWhere(
-        (u) => u.email == email && u.password == password,
-        orElse: () => throw Exception('Email hoặc mật khẩu không đúng.'),
-      );
-
-      final userJson = jsonEncode(user.toJson());
-      await prefs.setString(_loggedInUserKey, userJson);
-
-      return user;
-    } catch (e) {
-      rethrow;
-    }
+    return user;
   }
 
   /// Lấy thông tin người dùng hiện tại
@@ -75,10 +44,15 @@ class AuthService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final String? userJson = prefs.getString(_loggedInUserKey);
-
       if (userJson == null) return null;
-
       final Map<String, dynamic> decoded = jsonDecode(userJson);
+      // Lấy user mới nhất từ DB (cập nhật favorites, ...)
+      // Nếu DB không kết nối được (ví dụ Android emulator), dùng cache
+      try {
+        final dbUser =
+            await DatabaseService.getUserByEmail(decoded['email'] ?? '');
+        if (dbUser != null) return dbUser;
+      } catch (_) {}
       return User.fromJson(decoded);
     } catch (e) {
       return null;
@@ -87,74 +61,47 @@ class AuthService {
 
   /// Đăng xuất
   static Future<void> logout() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_loggedInUserKey);
-    } catch (e) {
-      rethrow;
-    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_loggedInUserKey);
   }
 
   /// Thêm phim vào danh sách yêu thích
   static Future<void> addFavorite(int movieId) async {
-    try {
-      final user = await getCurrentUser();
-      if (user == null) throw Exception('Chưa đăng nhập');
+    final user = await getCurrentUser();
+    if (user == null) throw Exception('Chưa đăng nhập');
 
+    if (!user.favoriteMovies.contains(movieId)) {
+      final updated = [...user.favoriteMovies, movieId];
+      await DatabaseService.updateFavorites(user.email, updated);
+
+      // Cập nhật session
       final prefs = await SharedPreferences.getInstance();
-      final String? usersJson = prefs.getString(_usersKey);
-
-      List<User> users = [];
-      if (usersJson != null) {
-        final List<dynamic> decoded = jsonDecode(usersJson);
-        users = decoded.map((u) => User.fromJson(u)).toList();
-      }
-
-      final userIndex = users.indexWhere((u) => u.email == user.email);
-      if (userIndex != -1) {
-        if (!users[userIndex].favoriteMovies.contains(movieId)) {
-          users[userIndex].favoriteMovies.add(movieId);
-          final usersEncoded =
-              jsonEncode(users.map((u) => u.toJson()).toList());
-          await prefs.setString(_usersKey, usersEncoded);
-
-          // Cập nhật user hiện tại
-          final userJson = jsonEncode(users[userIndex].toJson());
-          await prefs.setString(_loggedInUserKey, userJson);
-        }
-      }
-    } catch (e) {
-      rethrow;
+      final updatedUser = User(
+        email: user.email,
+        password: user.password,
+        name: user.name,
+        favoriteMovies: updated,
+      );
+      await prefs.setString(_loggedInUserKey, jsonEncode(updatedUser.toJson()));
     }
   }
 
   /// Xóa phim khỏi danh sách yêu thích
   static Future<void> removeFavorite(int movieId) async {
-    try {
-      final user = await getCurrentUser();
-      if (user == null) throw Exception('Chưa đăng nhập');
+    final user = await getCurrentUser();
+    if (user == null) throw Exception('Chưa đăng nhập');
 
-      final prefs = await SharedPreferences.getInstance();
-      final String? usersJson = prefs.getString(_usersKey);
+    final updated = user.favoriteMovies.where((id) => id != movieId).toList();
+    await DatabaseService.updateFavorites(user.email, updated);
 
-      List<User> users = [];
-      if (usersJson != null) {
-        final List<dynamic> decoded = jsonDecode(usersJson);
-        users = decoded.map((u) => User.fromJson(u)).toList();
-      }
-
-      final userIndex = users.indexWhere((u) => u.email == user.email);
-      if (userIndex != -1) {
-        users[userIndex].favoriteMovies.removeWhere((id) => id == movieId);
-        final usersEncoded = jsonEncode(users.map((u) => u.toJson()).toList());
-        await prefs.setString(_usersKey, usersEncoded);
-
-        // Cập nhật user hiện tại
-        final userJson = jsonEncode(users[userIndex].toJson());
-        await prefs.setString(_loggedInUserKey, userJson);
-      }
-    } catch (e) {
-      rethrow;
-    }
+    // Cập nhật session
+    final prefs = await SharedPreferences.getInstance();
+    final updatedUser = User(
+      email: user.email,
+      password: user.password,
+      name: user.name,
+      favoriteMovies: updated,
+    );
+    await prefs.setString(_loggedInUserKey, jsonEncode(updatedUser.toJson()));
   }
 }

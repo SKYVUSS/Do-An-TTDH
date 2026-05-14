@@ -34,11 +34,6 @@ dependencies:
   shared_preferences: ^2.1.0
   video_player: ^2.7.0
   chewie: ^1.5.0
-  # Media Kit for Windows/Linux/macOS video support
-  media_kit: ^1.1.10
-  media_kit_video: ^1.2.4
-  media_kit_libs_windows_video: ^1.0.9
-  media_kit_libs_android_video: ^1.0.9
   flutter_map: ^6.1.0
   latlong2: ^0.9.0
   geolocator: ^10.1.0

@@ -19,7 +19,7 @@ const PORT = 8888;
 
 // Đường dẫn thư mục assets - sử dụng đường dẫn tương đối
 // Mặc định: thư mục assets của React Native project cùng cấp
-const ASSETS_PATH = process.env.ASSETS_PATH || path.join(__dirname, '..', 'movie-app-main', 'assets');
+const ASSETS_PATH = process.env.ASSETS_PATH || path.join(__dirname, 'assets');
 
 // MIME types cho các loại file
 const MIME_TYPES = {

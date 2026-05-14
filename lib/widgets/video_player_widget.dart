@@ -1,12 +1,12 @@
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:video_player/video_player.dart';
+import 'package:chewie/chewie.dart';
 import '../utils/constants.dart';
 
-/// Widget phát video trailer phim sử dụng media_kit
-/// Hỗ trợ: Windows, macOS, Linux, Android, iOS
+/// Widget phát video trailer phim dùng video_player + chewie
+/// Hỗ trợ Android và Web
 class VideoPlayerWidget extends StatefulWidget {
   final String videoUrl;
   final String title;
@@ -22,59 +22,82 @@ class VideoPlayerWidget extends StatefulWidget {
 }
 
 class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
-  late final Player _player;
-  late final VideoController _controller;
+  VideoPlayerController? _vpController;
+  ChewieController? _chewieController;
+
   bool _isLoading = true;
   String? _error;
 
-  /// Địa chỉ server media (giống MovieImage)
+  /// Địa chỉ server media
   static String get baseUrl {
-    if (kIsWeb) {
-      return 'http://localhost:8888';
-    }
-    // Windows, macOS, Linux desktop dùng localhost
-    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-      return 'http://localhost:8888';
-    }
-    // iOS Simulator cũng dùng localhost
-    if (Platform.isIOS) {
-      return 'http://localhost:8888';
-    }
-    // Android Emulator dùng 10.0.2.2 để truy cập localhost của máy host
-    return 'http://10.0.2.2:8888';
+    if (kIsWeb) return 'http://localhost:8888';
+    if (!kIsWeb && Platform.isAndroid) return 'http://10.0.2.2:8888';
+    return 'http://localhost:8888';
   }
 
   @override
   void initState() {
     super.initState();
-    _player = Player();
-    _controller = VideoController(_player);
     _initializePlayer();
   }
 
   Future<void> _initializePlayer() async {
+    final videoUrl =
+        '$baseUrl/${Uri.encodeComponent(widget.videoUrl).replaceAll('%2F', '/')}';
+    debugPrint('Loading video: $videoUrl');
+
     try {
-      final videoUrl =
-          '$baseUrl/${Uri.encodeComponent(widget.videoUrl).replaceAll('%2F', '/')}';
-      debugPrint('Loading video: $videoUrl');
+      _vpController = VideoPlayerController.networkUrl(Uri.parse(videoUrl));
+      await _vpController!.initialize();
+      _chewieController = ChewieController(
+        videoPlayerController: _vpController!,
+        autoPlay: true,
+        looping: false,
+        allowFullScreen: true,
+        allowMuting: true,
+        showControls: true,
+        placeholder: const Center(
+          child: CircularProgressIndicator(color: AppColors.secondary),
+        ),
+        errorBuilder: (context, errorMessage) => Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.red, size: 60),
+              const SizedBox(height: 12),
+              const Text(
+                'Không thể phát video',
+                style: TextStyle(color: Colors.white, fontSize: 18),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                errorMessage,
+                style: const TextStyle(color: Colors.grey, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
 
-      await _player.open(Media(videoUrl));
-
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     } catch (e) {
       debugPrint('Error initializing video: $e');
-      setState(() {
-        _isLoading = false;
-        _error = e.toString();
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = e.toString();
+        });
+      }
     }
   }
 
   @override
   void dispose() {
-    _player.dispose();
+    _vpController?.dispose();
+    _chewieController?.dispose();
     super.dispose();
   }
 
@@ -92,9 +115,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       ),
       body: Center(
         child: _isLoading
-            ? const CircularProgressIndicator(
-                color: AppColors.secondary,
-              )
+            ? const CircularProgressIndicator(color: AppColors.secondary)
             : _error != null
                 ? Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -126,10 +147,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                       ),
                     ],
                   )
-                : Video(
-                    controller: _controller,
-                    controls: MaterialVideoControls,
-                  ),
+                : Chewie(controller: _chewieController!),
       ),
     );
   }

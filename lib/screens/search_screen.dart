@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/movie.dart';
 import '../services/movie_service.dart';
 import '../utils/constants.dart';
+import '../utils/vietnamese_utils.dart';
 import '../widgets/movie_grid.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -13,8 +14,27 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
   List<Movie> _searchResults = [];
   bool _isSearching = false;
+  bool _isFocused = false;
+
+  final List<String> _popularGenres = [
+    'Hành động',
+    'Hài hước',
+    'Tình cảm',
+    'Kinh dị',
+    'Hoạt hình',
+    'Khoa học viễn tưởng',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(() {
+      setState(() => _isFocused = _focusNode.hasFocus);
+    });
+  }
 
   void _performSearch(String query) async {
     if (query.isEmpty) {
@@ -24,18 +44,16 @@ class _SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
-
-    setState(() {
-      _isSearching = true;
-    });
-
+    setState(() => _isSearching = true);
     final results = await MovieService.getMovies();
     final filtered = results
         .where((movie) =>
-            movie.title.toLowerCase().contains(query.toLowerCase()) ||
-            movie.description.toLowerCase().contains(query.toLowerCase()))
+            vietnameseContains(movie.title, query) ||
+            vietnameseContains(movie.description, query) ||
+            movie.genres.any((g) => vietnameseContains(g, query)) ||
+            movie.actors.any((a) => vietnameseContains(a, query)) ||
+            movie.directors.any((d) => vietnameseContains(d, query)))
         .toList();
-
     setState(() {
       _searchResults = filtered;
       _isSearching = false;
@@ -46,85 +64,255 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        elevation: 0,
-        title: const Text(
-          'Tìm kiếm',
-          style: TextStyle(
-            color: AppColors.secondary,
-            fontWeight: FontWeight.bold,
-            fontSize: 24,
-          ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header gradient
+            Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF1F1F1F), Color(0xFF2A0A0A)],
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                constraints: const BoxConstraints(minHeight: 44),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _isFocused
+                        ? AppColors.secondary
+                        : Colors.white.withOpacity(0.08),
+                    width: _isFocused ? 1.5 : 1,
+                  ),
+                  boxShadow: _isFocused
+                      ? [
+                          BoxShadow(
+                            color: AppColors.secondary.withOpacity(0.2),
+                            blurRadius: 12,
+                            spreadRadius: 1,
+                          )
+                        ]
+                      : [],
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  focusNode: _focusNode,
+                  onChanged: _performSearch,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Tìm phim, diễn viên...',
+                    hintStyle: TextStyle(
+                      color: AppColors.textSecondary.withOpacity(0.7),
+                      fontSize: 13,
+                    ),
+                    isDense: true,
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: AppColors.secondary,
+                      size: 18,
+                    ),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.only(right: 2),
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.cancel_rounded,
+                                color: AppColors.textSecondary,
+                                size: 16,
+                              ),
+                              constraints: const BoxConstraints(
+                                  minHeight: 36, minWidth: 36),
+                              padding: EdgeInsets.zero,
+                              onPressed: () {
+                                _searchController.clear();
+                                _performSearch('');
+                                setState(() {});
+                              },
+                            ),
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 9,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Body
+            Expanded(
+              child: _isSearching
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.secondary,
+                        strokeWidth: 2.5,
+                      ),
+                    )
+                  : _searchController.text.isEmpty
+                      ? _buildDiscoverView()
+                      : _searchResults.isEmpty
+                          ? _buildNoResults()
+                          : MovieGrid(
+                              movies: _searchResults,
+                              onMovieTap: (movie) {
+                                Navigator.pushNamed(context, '/detail',
+                                    arguments: movie);
+                              },
+                            ),
+            ),
+          ],
         ),
       ),
-      body: Column(
+    );
+  }
+
+  Widget _buildDiscoverView() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: TextField(
-              controller: _searchController,
-              onChanged: _performSearch,
-              decoration: InputDecoration(
-                hintText: 'Tìm kiếm phim...',
-                hintStyle: const TextStyle(color: AppColors.textSecondary),
-                prefixIcon: const Icon(
-                  Icons.search,
-                  color: AppColors.secondary,
-                ),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(
-                          Icons.clear,
-                          color: AppColors.secondary,
-                        ),
-                        onPressed: () {
-                          _searchController.clear();
-                          _performSearch('');
-                        },
-                      )
-                    : null,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(
-                    color: AppColors.secondary,
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(
-                    color: AppColors.secondary,
-                  ),
-                ),
-                filled: true,
-                fillColor: AppColors.surface,
-              ),
-              style: const TextStyle(color: AppColors.textPrimary),
+          const Text(
+            'Thể loại phổ biến',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
             ),
           ),
-          Expanded(
-            child: _isSearching
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.secondary,
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: _popularGenres.map((genre) {
+              return InkWell(
+                onTap: () {
+                  _searchController.text = genre;
+                  _performSearch(genre);
+                  setState(() {});
+                },
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF2E1010), Color(0xFF3A1A1A)],
                     ),
-                  )
-                : _searchResults.isEmpty
-                    ? Center(
-                        child: Text(
-                          _searchController.text.isEmpty
-                              ? 'Nhập tên phim để tìm kiếm'
-                              : 'Không tìm thấy kết quả',
-                          style: AppTextStyles.bodyMedium,
-                        ),
-                      )
-                    : MovieGrid(
-                        movies: _searchResults,
-                        onMovieTap: (movie) {
-                          Navigator.pushNamed(context, '/detail',
-                              arguments: movie);
-                        },
-                      ),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppColors.secondary.withOpacity(0.4),
+                    ),
+                  ),
+                  child: Text(
+                    genre,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 28),
+          const Text(
+            'Gợi ý tìm kiếm',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...['Breaking Bad', 'Avengers', 'Interstellar', 'Joker'].map(
+            (hint) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.trending_up_rounded,
+                  color: AppColors.secondary,
+                  size: 18,
+                ),
+              ),
+              title: Text(
+                hint,
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 14,
+                ),
+              ),
+              trailing: const Icon(
+                Icons.north_west_rounded,
+                color: AppColors.textSecondary,
+                size: 16,
+              ),
+              onTap: () {
+                _searchController.text = hint;
+                _performSearch(hint);
+                setState(() {});
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoResults() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 80,
+            height: 80,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(40),
+            ),
+            child: const Icon(
+              Icons.search_off_rounded,
+              color: AppColors.textSecondary,
+              size: 40,
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'Không tìm thấy kết quả',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 17,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Thử tìm với từ khoá khác',
+            style: TextStyle(
+              color: AppColors.textSecondary.withOpacity(0.7),
+              fontSize: 13,
+            ),
           ),
         ],
       ),
@@ -134,6 +322,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 }

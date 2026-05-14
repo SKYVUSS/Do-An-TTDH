@@ -24,90 +24,73 @@
 ### Cài Đặt & Chạy
 
 ### Yêu cầu hệ thống:
-- **Flutter SDK** >= 3.0.6
-- **Dart SDK** >= 3.0.0
-- **Node.js** >= 14.0 (để chạy media server)
-- Android Studio / VS Code
-- Android Emulator hoặc thiết bị thật
+- **Flutter SDK** 3.10.6 / **Dart SDK** 3.0.6
+- **Node.js** >= 14.0
+- **Android Studio** với Android Emulator (AVD: Medium Phone API 36.1)
+- Hệ điều hành: **Windows** (đã kiểm thử)
 
-### Bước 1: Clone project
-```bash
-git clone <repository-url>
-```
-
-### Bước 2: Cấu trúc thư mục
-Đảm bảo cấu trúc thư mục như sau:
-```
-📁 thư-mục-gốc/
-├── 📁 bai_tap_lon_ung_dung/    # Flutter project
-│   ├── lib/
-│   ├── assets/
-│   ├── image_server.js         # Media server
-│   └── ...
-└── 📁 movie-app-main/          # Thư mục chứa media assets
-    └── assets/
-        └── media/              # Ảnh và video phim
-```
-
-> **Quan trọng:** Thư mục `movie-app-main` phải nằm cùng cấp với thư mục `bai_tap_lon_ung_dung`
-
-### Bước 3: Cài đặt Flutter dependencies
+### Bước 1: Cài đặt Flutter dependencies
 ```bash
 cd bai_tap_lon_ung_dung
 flutter pub get
 ```
 
-### Bước 4: Chạy Media Server
-Mở một terminal mới và chạy:
+### Bước 2: Khởi động Media Server (hình ảnh + video)
+Mở terminal và chạy:
 ```bash
-cd bai_tap_lon_ung_dung
 node image_server.js
 ```
+Server khởi động tại `http://localhost:8888`. **Phải chạy trước khi mở app.**
 
-Bạn sẽ thấy output:
+### Bước 3: Khởi động API Server (đăng nhập, đặt vé)
+Mở terminal khác và chạy:
+```bash
+node api_server.js
 ```
-==================================================
- Media Server - Nhóm 8
-==================================================
-📁 Thư mục assets: .../movie-app-main/assets
-🌐 Server đang chạy tại: http://localhost:8888
-==================================================
-```
+API server chạy tại `http://localhost:3000`.
 
-> **Lưu ý:** 
-> - Server phải chạy **trước** khi mở app Flutter
-> - Nếu thư mục assets khác, dùng: `ASSETS_PATH=/đường/dẫn/assets node image_server.js`
+### Bước 4: Khởi động Android Emulator
+Mở Android Studio → Device Manager → nhấn **Play** để khởi động emulator.
+Hoặc dùng lệnh (PowerShell):
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_36.1
+```
+Chờ emulator boot hoàn tất (~2-3 phút).
 
 ### Bước 5: Chạy ứng dụng Flutter
-Mở terminal khác:
 ```bash
-# Kiểm tra thiết bị
-flutter devices
-
 # Chạy trên Android Emulator
 flutter run -d emulator-5554
 
-# Hoặc chạy trên Chrome (web)
+# Chạy trên Chrome (web)
 flutter run -d chrome
-
-# Hoặc chạy trên thiết bị Android kết nối
-flutter run
 ```
+
+> **Lưu ý Windows Firewall:** Lần đầu chạy trên emulator, cần mở port 8888:
+> ```powershell
+> New-NetFirewallRule -DisplayName "Flutter Media Server 8888" -Direction Inbound -Protocol TCP -LocalPort 8888 -Action Allow
+> ```
 
 ### Xử lý lỗi thường gặp
 
-**1. Lỗi "Cleartext HTTP traffic not permitted":**
-- Đã được cấu hình sẵn trong `android/app/src/main/AndroidManifest.xml`
-- Nếu vẫn gặp lỗi, kiểm tra: `android:usesCleartextTraffic="true"`
+**1. Ảnh/Video không hiển thị trên emulator:**
+- Kiểm tra `node image_server.js` đã chạy chưa
+- Mở port 8888 trong Windows Firewall (xem lệnh ở trên)
+- Emulator dùng `http://10.0.2.2:8888`, Chrome dùng `http://localhost:8888`
 
-**2. Ảnh/Video không load:**
-- Kiểm tra media server đang chạy (`node image_server.js`)
-- Kiểm tra đường dẫn thư mục assets đúng
-- Trên Android Emulator, app sử dụng `http://10.0.2.2:8888`
-- Trên Web/iOS, app sử dụng `http://localhost:8888`
+**2. Lỗi đăng nhập / đặt vé:**
+- Kiểm tra `node api_server.js` đã chạy chưa (port 3000)
 
-**3. Lỗi cổng 8888 đã được sử dụng:**
-- Tắt process đang dùng cổng hoặc restart máy
+**3. Lỗi "Cleartext HTTP traffic not permitted":**
+- Đã cấu hình sẵn `android:usesCleartextTraffic="true"` trong AndroidManifest.xml
+
+**4. Lỗi cổng đã được sử dụng:**
+```bash
+# Tìm process dùng port 8888
+netstat -ano | findstr :8888
+# Kill process theo PID
+taskkill /PID <pid> /F
+```
 
 ### Cấu Trúc Thư Mục
 

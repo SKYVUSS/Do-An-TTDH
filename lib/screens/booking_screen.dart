@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/movie.dart';
 import '../models/booking.dart';
@@ -6,6 +5,7 @@ import '../models/cinema.dart';
 import '../services/auth_service.dart';
 import '../services/booking_service.dart';
 import '../utils/constants.dart';
+import '../services/database_service.dart';
 import 'cinema_map_screen.dart';
 
 /// Màn hình đặt vé xem phim
@@ -29,7 +29,9 @@ class _BookingScreenState extends State<BookingScreen> {
   List<Cinema> get _filteredCinemas =>
       cinemas.where((c) => c.city == _selectedCity).toList();
 
-  late Set<String> _takenSeats = {};
+  // Ghế đã có người đặt: pending (chờ xác nhận) và confirmed (đã xác nhận)
+  Map<String, String> _bookedSeats = {}; // {seatId: 'pending'|'confirmed'}
+  bool _loadingSeats = false;
 
   final List<String> _rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
   final int _seatsPerRow = 8;
@@ -44,22 +46,26 @@ class _BookingScreenState extends State<BookingScreen> {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
-  void _updateTakenSeats() {
+  Future<void> _loadBookedSeats() async {
     if (_selectedCinema == null || _selectedTime == null) return;
-    final seed = widget.movie.id +
-        _selectedDate.hashCode +
-        _selectedCinema.hashCode +
-        _selectedTime.hashCode;
-    final rng = Random(seed);
-    _takenSeats = {};
-    for (final row in _rows) {
-      for (int i = 1; i <= _seatsPerRow; i++) {
-        if (rng.nextDouble() < 0.35) {
-          _takenSeats.add('$row$i');
-        }
-      }
+    setState(() => _loadingSeats = true);
+    try {
+      final seats = await DatabaseService.getBookedSeatsForSlot(
+        movieId: widget.movie.id,
+        cinema: _selectedCinema!,
+        date: _selectedDate,
+        time: _selectedTime!,
+      );
+      if (!mounted) return;
+      setState(() {
+        _bookedSeats = seats;
+        // Xóa các ghế đã chọn nếu bị đặt mất
+        _selectedSeats.removeWhere((s) => _bookedSeats.containsKey(s));
+        _loadingSeats = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingSeats = false);
     }
-    _selectedSeats.removeAll(_takenSeats);
   }
 
   List<DateTime> _getDates() {
@@ -68,7 +74,7 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _toggleSeat(String seat) {
-    if (_takenSeats.contains(seat)) return;
+    if (_bookedSeats.containsKey(seat)) return;
     setState(() {
       if (_selectedSeats.contains(seat)) {
         _selectedSeats.remove(seat);
@@ -124,25 +130,54 @@ class _BookingScreenState extends State<BookingScreen> {
         backgroundColor: AppColors.surface,
         title: const Row(
           children: [
-            Icon(Icons.check_circle, color: Colors.green, size: 28),
+            Icon(Icons.hourglass_top, color: Colors.orange, size: 28),
             SizedBox(width: 8),
-            Text(
-              'Đặt vé thành công!',
-              style: TextStyle(color: AppColors.textPrimary),
+            Expanded(
+              child: Text(
+                'Đặt vé thành công!',
+                style: TextStyle(color: AppColors.textPrimary),
+              ),
             ),
           ],
         ),
-        content: Text(
-          'Phim: ${widget.movie.title}\n'
-          'Rạp: $_selectedCinema\n'
-          'Ngày: $_selectedDate\n'
-          'Giờ: $_selectedTime\n'
-          'Ghế: ${sortedSeats.join(', ')}\n'
-          'Tổng tiền: ${_formatPrice(_selectedSeats.length * _pricePerSeat)}',
-          style: const TextStyle(
-            color: AppColors.textSecondary,
-            height: 1.6,
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Phim: ${widget.movie.title}\n'
+              'Rạp: $_selectedCinema\n'
+              'Ngày: $_selectedDate\n'
+              'Giờ: $_selectedTime\n'
+              'Ghế: ${sortedSeats.join(', ')}\n'
+              'Tổng tiền: ${_formatPrice(_selectedSeats.length * _pricePerSeat)}',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                height: 1.6,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.orange, width: 1),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline, color: Colors.orange, size: 18),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Vé đang chờ quản lý xác nhận. Ghế của bạn sẽ hiển thị màu vàng.',
+                      style: TextStyle(color: Colors.orange, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -245,7 +280,7 @@ class _BookingScreenState extends State<BookingScreen> {
                               _selectedCinema = null;
                               _selectedTime = null;
                               _selectedSeats.clear();
-                              _takenSeats = {};
+                              _bookedSeats = {};
                             });
                           },
                           child: Container(
@@ -304,7 +339,7 @@ class _BookingScreenState extends State<BookingScreen> {
                               _selectedCinema = null;
                               _selectedTime = null;
                               _selectedSeats.clear();
-                              _takenSeats = {};
+                              _bookedSeats = {};
                             });
                           },
                           child: Container(
@@ -346,7 +381,7 @@ class _BookingScreenState extends State<BookingScreen> {
                               _selectedCinema = cinema.name;
                               _selectedTime = null;
                               _selectedSeats.clear();
-                              _takenSeats = {};
+                              _bookedSeats = {};
                             });
                           },
                           child: Container(
@@ -417,8 +452,8 @@ class _BookingScreenState extends State<BookingScreen> {
                               setState(() {
                                 _selectedTime = time;
                                 _selectedSeats.clear();
-                                _updateTakenSeats();
                               });
+                              _loadBookedSeats();
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -479,105 +514,119 @@ class _BookingScreenState extends State<BookingScreen> {
                         ],
                       ),
                     ),
-                    // Sơ đồ ghế
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        children: _rows.map((row) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 18,
-                                  child: Text(
-                                    row,
-                                    style: const TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
+                    // Loading indicator khi đang tải ghế
+                    if (_loadingSeats)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else ...[
+                      // Sơ đồ ghế
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          children: _rows.map((row) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    child: Text(
+                                      row,
+                                      style: const TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                Expanded(
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceEvenly,
-                                    children: List.generate(_seatsPerRow, (i) {
-                                      final seatId = '$row${i + 1}';
-                                      final isTaken =
-                                          _takenSeats.contains(seatId);
-                                      final isSelected =
-                                          _selectedSeats.contains(seatId);
+                                  Expanded(
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceEvenly,
+                                      children:
+                                          List.generate(_seatsPerRow, (i) {
+                                        final seatId = '$row${i + 1}';
+                                        final seatStatus = _bookedSeats[seatId];
+                                        final isBooked = seatStatus != null;
+                                        final isPending =
+                                            seatStatus == 'pending';
+                                        final isSelected =
+                                            _selectedSeats.contains(seatId);
 
-                                      Color bgColor;
-                                      if (isTaken) {
-                                        bgColor = Colors.grey[700]!;
-                                      } else if (isSelected) {
-                                        bgColor = AppColors.secondary;
-                                      } else {
-                                        bgColor = AppColors.surface;
-                                      }
+                                        Color bgColor;
+                                        if (isPending) {
+                                          bgColor = Colors.orange[700]!;
+                                        } else if (isBooked) {
+                                          bgColor = Colors.grey[700]!;
+                                        } else if (isSelected) {
+                                          bgColor = AppColors.secondary;
+                                        } else {
+                                          bgColor = AppColors.surface;
+                                        }
 
-                                      return GestureDetector(
-                                        onTap: () => _toggleSeat(seatId),
-                                        child: Container(
-                                          width: 34,
-                                          height: 28,
-                                          margin: const EdgeInsets.symmetric(
-                                              horizontal: 1),
-                                          decoration: BoxDecoration(
-                                            color: bgColor,
-                                            borderRadius:
-                                                const BorderRadius.only(
-                                              topLeft: Radius.circular(6),
-                                              topRight: Radius.circular(6),
+                                        return GestureDetector(
+                                          onTap: () => _toggleSeat(seatId),
+                                          child: Container(
+                                            width: 34,
+                                            height: 28,
+                                            margin: const EdgeInsets.symmetric(
+                                                horizontal: 1),
+                                            decoration: BoxDecoration(
+                                              color: bgColor,
+                                              borderRadius:
+                                                  const BorderRadius.only(
+                                                topLeft: Radius.circular(6),
+                                                topRight: Radius.circular(6),
+                                              ),
+                                              border: (!isSelected && !isBooked)
+                                                  ? Border.all(
+                                                      color: Colors.grey[600]!,
+                                                      width: 0.5)
+                                                  : null,
                                             ),
-                                            border: (!isSelected && !isTaken)
-                                                ? Border.all(
-                                                    color: Colors.grey[600]!,
-                                                    width: 0.5)
-                                                : null,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              '${i + 1}',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                color: isTaken
-                                                    ? Colors.grey[500]
-                                                    : isSelected
-                                                        ? Colors.white
-                                                        : AppColors
-                                                            .textSecondary,
+                                            child: Center(
+                                              child: Text(
+                                                '${i + 1}',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: isBooked
+                                                      ? Colors.white70
+                                                      : isSelected
+                                                          ? Colors.white
+                                                          : AppColors
+                                                              .textSecondary,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      );
-                                    }),
+                                        );
+                                      }),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
                       ),
-                    ),
-                    // Chú thích
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _legendItem(AppColors.surface, 'Trống'),
-                          const SizedBox(width: 24),
-                          _legendItem(AppColors.secondary, 'Đã chọn'),
-                          const SizedBox(width: 24),
-                          _legendItem(Colors.grey[700]!, 'Đã đặt'),
-                        ],
+                      // Chú thích
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 20,
+                          runSpacing: 8,
+                          children: [
+                            _legendItem(AppColors.surface, 'Trống'),
+                            _legendItem(AppColors.secondary, 'Đã chọn'),
+                            _legendItem(Colors.orange[700]!, 'Chờ xác nhận'),
+                            _legendItem(Colors.grey[700]!, 'Đã đặt'),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
 
                   const SizedBox(height: 8),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../models/movie.dart';
 import '../services/movie_service.dart';
@@ -18,6 +20,8 @@ class _SearchScreenState extends State<SearchScreen> {
   List<Movie> _searchResults = [];
   bool _isSearching = false;
   bool _isFocused = false;
+  Timer? _debounce;
+  int _searchRequestId = 0;
 
   final List<String> _popularGenres = [
     'Hành động',
@@ -44,8 +48,14 @@ class _SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
+
+    final requestId = ++_searchRequestId;
     setState(() => _isSearching = true);
     final results = await MovieService.getMovies();
+
+    // Ignore stale async responses to keep typing/composition stable.
+    if (!mounted || requestId != _searchRequestId) return;
+
     final filtered = results
         .where((movie) =>
             vietnameseContains(movie.title, query) ||
@@ -58,6 +68,27 @@ class _SearchScreenState extends State<SearchScreen> {
       _searchResults = filtered;
       _isSearching = false;
     });
+  }
+
+  void _onSearchChanged(String query) {
+    _debounce?.cancel();
+
+    if (query.isEmpty) {
+      _performSearch('');
+      return;
+    }
+
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      _performSearch(query);
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _focusNode.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -103,7 +134,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 child: TextField(
                   controller: _searchController,
                   focusNode: _focusNode,
-                  onChanged: _performSearch,
+                  onChanged: _onSearchChanged,
                   style: const TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 14,
@@ -317,12 +348,5 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    _focusNode.dispose();
-    super.dispose();
   }
 }

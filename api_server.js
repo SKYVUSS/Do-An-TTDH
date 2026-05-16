@@ -299,8 +299,8 @@ async function handleRequest(req, res) {
     if (req.method === 'POST' && url === '/api/showtimes') {
       const s = await readBody(req);
       const [result] = await pool.query(
-        'INSERT INTO showtimes (movie_id, movie_title, cinema, show_date, show_time, price) VALUES (?,?,?,?,?,?)',
-        [s.movieId, s.movieTitle, s.cinema, s.showDate, s.showTime, s.price||75000]
+        'INSERT INTO showtimes (movie_id, movie_title, cinema, room_name, show_date, show_time, price) VALUES (?,?,?,?,?,?,?)',
+        [s.movieId, s.movieTitle, s.cinema, s.roomName || 'Room 1', s.showDate, s.showTime, s.price||75000]
       );
       return sendJSON(res, 201, { id: result.insertId, message: 'Thêm lịch chiếu thành công' });
     }
@@ -310,8 +310,8 @@ async function handleRequest(req, res) {
       const id = parseInt(url.split('/').pop());
       const s = await readBody(req);
       await pool.query(
-        'UPDATE showtimes SET movie_id=?, movie_title=?, cinema=?, show_date=?, show_time=?, price=? WHERE id=?',
-        [s.movieId, s.movieTitle, s.cinema, s.showDate, s.showTime, s.price||75000, id]
+        'UPDATE showtimes SET movie_id=?, movie_title=?, cinema=?, room_name=?, show_date=?, show_time=?, price=? WHERE id=?',
+        [s.movieId, s.movieTitle, s.cinema, s.roomName || 'Room 1', s.showDate, s.showTime, s.price||75000, id]
       );
       return sendJSON(res, 200, { message: 'Cập nhật thành công' });
     }
@@ -321,6 +321,146 @@ async function handleRequest(req, res) {
       const id = parseInt(url.split('/').pop());
       await pool.query('DELETE FROM showtimes WHERE id = ?', [id]);
       return sendJSON(res, 200, { message: 'Xóa lịch chiếu thành công' });
+    }
+
+    // ─── MOVIE REQUESTS ───────────────────────────────────
+
+    // GET /api/movie-requests?email=user@a.com
+    if (req.method === 'GET' && url === '/api/movie-requests') {
+      const parsedUrl = new URL(req.url, 'http://localhost');
+      const email = parsedUrl.searchParams.get('email');
+      if (!email) return sendJSON(res, 400, { error: 'Thiếu email' });
+      const [rows] = await pool.query(
+        'SELECT * FROM movie_requests WHERE user_email = ? ORDER BY created_at DESC',
+        [email]
+      );
+      return sendJSON(res, 200, rows);
+    }
+
+    // POST /api/movie-requests
+    if (req.method === 'POST' && url === '/api/movie-requests') {
+      const b = await readBody(req);
+      if (!b.userEmail || !b.requestedMovieTitle || !b.preferredCinema) {
+        return sendJSON(res, 400, { error: 'Thiếu dữ liệu đề xuất' });
+      }
+      const [result] = await pool.query(
+        `INSERT INTO movie_requests
+          (user_email, user_name, requested_movie_title, preferred_cinema, note, status)
+         VALUES (?, ?, ?, ?, ?, 'pending')`,
+        [
+          b.userEmail,
+          b.userName || b.userEmail,
+          b.requestedMovieTitle,
+          b.preferredCinema,
+          b.note || '',
+        ]
+      );
+      return sendJSON(res, 201, { id: result.insertId, message: 'Đã gửi đề xuất' });
+    }
+
+    // GET /api/admin/movie-requests?status=pending
+    if (req.method === 'GET' && url === '/api/admin/movie-requests') {
+      const parsedUrl = new URL(req.url, 'http://localhost');
+      const status = parsedUrl.searchParams.get('status');
+      let rows;
+      if (status) {
+        [rows] = await pool.query(
+          'SELECT * FROM movie_requests WHERE status = ? ORDER BY created_at DESC',
+          [status]
+        );
+      } else {
+        [rows] = await pool.query(
+          'SELECT * FROM movie_requests ORDER BY created_at DESC'
+        );
+      }
+      return sendJSON(res, 200, rows);
+    }
+
+    // PUT /api/admin/movie-requests/:id/assign
+    if (req.method === 'PUT' && /^\/api\/admin\/movie-requests\/\d+\/assign$/.test(url)) {
+      const requestId = parseInt(url.split('/')[4]);
+      const b = await readBody(req);
+
+      if (!b.movieId || !b.movieTitle || !b.cinema || !b.roomName || !b.showDate || !b.showTime) {
+        return sendJSON(res, 400, { error: 'Thiếu dữ liệu gắn lịch chiếu' });
+      }
+
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+
+        const [reqRows] = await conn.query('SELECT * FROM movie_requests WHERE id = ? FOR UPDATE', [requestId]);
+        if (!reqRows.length) {
+          await conn.rollback();
+          return sendJSON(res, 404, { error: 'Không tìm thấy đề xuất' });
+        }
+
+        const [showtimeResult] = await conn.query(
+          `INSERT INTO showtimes
+            (movie_id, movie_title, cinema, room_name, show_date, show_time, price)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            b.movieId,
+            b.movieTitle,
+            b.cinema,
+            b.roomName,
+            b.showDate,
+            b.showTime,
+            b.price || 75000,
+          ]
+        );
+
+        await conn.query(
+          `UPDATE movie_requests
+              SET status = 'assigned',
+                  assigned_movie_id = ?,
+                  assigned_movie_title = ?,
+                  assigned_cinema = ?,
+                  assigned_room_name = ?,
+                  assigned_show_date = ?,
+                  assigned_show_time = ?,
+                  assigned_showtime_id = ?,
+                  rejected_reason = NULL,
+                  updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?`,
+          [
+            b.movieId,
+            b.movieTitle,
+            b.cinema,
+            b.roomName,
+            b.showDate,
+            b.showTime,
+            showtimeResult.insertId,
+            requestId,
+          ]
+        );
+
+        await conn.commit();
+        return sendJSON(res, 200, {
+          message: 'Đã duyệt đề xuất và gắn lịch chiếu',
+          showtimeId: showtimeResult.insertId,
+        });
+      } catch (e) {
+        await conn.rollback();
+        throw e;
+      } finally {
+        conn.release();
+      }
+    }
+
+    // PUT /api/admin/movie-requests/:id/reject
+    if (req.method === 'PUT' && /^\/api\/admin\/movie-requests\/\d+\/reject$/.test(url)) {
+      const requestId = parseInt(url.split('/')[4]);
+      const b = await readBody(req);
+      await pool.query(
+        `UPDATE movie_requests
+            SET status = 'rejected',
+                rejected_reason = ?,
+                updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?`,
+        [b.reason || '', requestId]
+      );
+      return sendJSON(res, 200, { message: 'Đã từ chối đề xuất' });
     }
 
     // ─── COMMENTS ──────────────────────────────────────────
@@ -364,6 +504,49 @@ async function handleRequest(req, res) {
 
 // ─── KHỞI ĐỘNG ─────────────────────────────────────────────
 async function initDB() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS showtimes (
+      id INT PRIMARY KEY AUTO_INCREMENT,
+      movie_id INT NOT NULL,
+      movie_title VARCHAR(255) NOT NULL,
+      cinema VARCHAR(255) NOT NULL,
+      room_name VARCHAR(50) NOT NULL DEFAULT 'Room 1',
+      show_date VARCHAR(20) NOT NULL,
+      show_time VARCHAR(10) NOT NULL,
+      price DECIMAL(10,2) NOT NULL DEFAULT 75000,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  try {
+    await pool.query(
+      "ALTER TABLE showtimes ADD COLUMN room_name VARCHAR(50) NOT NULL DEFAULT 'Room 1'"
+    );
+  } catch (_) {
+    // Ignore when column already exists.
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS movie_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_email VARCHAR(255) NOT NULL,
+      user_name VARCHAR(255) NOT NULL,
+      requested_movie_title VARCHAR(255) NOT NULL,
+      preferred_cinema VARCHAR(255) NOT NULL,
+      note TEXT,
+      status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      assigned_movie_id INT NULL,
+      assigned_movie_title VARCHAR(255) NULL,
+      assigned_cinema VARCHAR(255) NULL,
+      assigned_room_name VARCHAR(50) NULL,
+      assigned_show_date VARCHAR(20) NULL,
+      assigned_show_time VARCHAR(10) NULL,
+      assigned_showtime_id INT NULL,
+      rejected_reason TEXT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS comments (
       id INT AUTO_INCREMENT PRIMARY KEY,

@@ -5,6 +5,8 @@ import 'admin_dashboard_screen.dart';
 import 'admin_movies_screen.dart';
 import 'admin_users_screen.dart';
 import 'admin_bookings_screen.dart';
+import 'admin_showtimes_screen.dart';
+import 'admin_movie_requests_screen.dart';
 
 /// Màn hình chính của quản lý (shell + navigation)
 class AdminApp extends StatefulWidget {
@@ -21,6 +23,8 @@ class _AdminAppState extends State<AdminApp> {
   final _screens = const [
     AdminDashboardScreen(),
     AdminMoviesScreen(),
+    AdminShowtimesScreen(),
+    AdminMovieRequestsScreen(),
     AdminUsersScreen(),
     AdminBookingsScreen(),
   ];
@@ -28,6 +32,8 @@ class _AdminAppState extends State<AdminApp> {
   final _destinations = const [
     (icon: Icons.dashboard, label: 'Dashboard'),
     (icon: Icons.movie, label: 'Phim'),
+    (icon: Icons.schedule, label: 'Lịch chiếu'),
+    (icon: Icons.campaign, label: 'Đề xuất'),
     (icon: Icons.people, label: 'Người dùng'),
     (icon: Icons.book_online, label: 'Đặt vé'),
   ];

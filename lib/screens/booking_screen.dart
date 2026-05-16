@@ -11,8 +11,17 @@ import 'cinema_map_screen.dart';
 /// Màn hình đặt vé xem phim
 class BookingScreen extends StatefulWidget {
   final Movie movie;
+  final String? initialCinema;
+  final String? initialDate;
+  final String? initialTime;
 
-  const BookingScreen({Key? key, required this.movie}) : super(key: key);
+  const BookingScreen({
+    Key? key,
+    required this.movie,
+    this.initialCinema,
+    this.initialDate,
+    this.initialTime,
+  }) : super(key: key);
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
@@ -25,9 +34,20 @@ class _BookingScreenState extends State<BookingScreen> {
   final Set<String> _selectedSeats = {};
   final double _pricePerSeat = 75000;
   String _selectedCity = 'TP. Hồ Chí Minh';
+  String? _selectedDistrict;
 
   List<Cinema> get _filteredCinemas =>
       cinemas.where((c) => c.city == _selectedCity).toList();
+
+  List<String> get _districtsByCity {
+    final districts = _filteredCinemas.map((c) => c.district).toSet().toList();
+    districts.sort();
+    return districts;
+  }
+
+  List<Cinema> get _filteredDistrictCinemas => _selectedDistrict == null
+      ? const []
+      : _filteredCinemas.where((c) => c.district == _selectedDistrict).toList();
 
   // Ghế đã có người đặt: pending (chờ xác nhận) và confirmed (đã xác nhận)
   Map<String, String> _bookedSeats = {}; // {seatId: 'pending'|'confirmed'}
@@ -39,7 +59,23 @@ class _BookingScreenState extends State<BookingScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedDate = _formatDate(DateTime.now());
+    _selectedDate = widget.initialDate ?? _formatDate(DateTime.now());
+    _selectedCinema = widget.initialCinema;
+    _selectedTime = widget.initialTime;
+
+    if (_selectedCinema != null) {
+      final matched = cinemas.where((c) => c.name == _selectedCinema);
+      if (matched.isNotEmpty) {
+        _selectedCity = matched.first.city;
+        _selectedDistrict = matched.first.district;
+      }
+    }
+
+    if (_selectedCinema != null && _selectedTime != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadBookedSeats();
+      });
+    }
   }
 
   String _formatDate(DateTime date) {
@@ -324,18 +360,20 @@ class _BookingScreenState extends State<BookingScreen> {
                   ),
 
                   // ── Bước 2: Chọn rạp ──
-                  _buildStepHeader('2', 'Chọn rạp chiếu'),
-                  // Bộ lọc thành phố
+                  _buildStepHeader('2', 'Chọn khu vực'),
                   Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    child: Row(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: ['TP. Hồ Chí Minh', 'Hà Nội'].map((city) {
                         final isActive = city == _selectedCity;
                         return GestureDetector(
                           onTap: () {
                             setState(() {
                               _selectedCity = city;
+                              _selectedDistrict = null;
                               _selectedCinema = null;
                               _selectedTime = null;
                               _selectedSeats.clear();
@@ -369,66 +407,47 @@ class _BookingScreenState extends State<BookingScreen> {
                       }).toList(),
                     ),
                   ),
+
+                  // ── Bước 3: Chọn quận ──
+                  _buildStepHeader('3', 'Chọn quận'),
                   Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    child: Column(
-                      children: _filteredCinemas.map((cinema) {
-                        final isSelected = cinema.name == _selectedCinema;
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _districtsByCity.map((district) {
+                        final isActive = district == _selectedDistrict;
                         return GestureDetector(
                           onTap: () {
                             setState(() {
-                              _selectedCinema = cinema.name;
+                              _selectedDistrict = district;
+                              _selectedCinema = null;
                               _selectedTime = null;
                               _selectedSeats.clear();
                               _bookedSeats = {};
                             });
                           },
                           child: Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 12),
+                                horizontal: 14, vertical: 6),
                             decoration: BoxDecoration(
-                              color: isSelected
-                                  ? AppColors.secondary.withOpacity(0.15)
+                              color: isActive
+                                  ? AppColors.secondary
                                   : AppColors.surface,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isSelected
-                                    ? AppColors.secondary
-                                    : Colors.transparent,
-                                width: 1.5,
-                              ),
+                              borderRadius: BorderRadius.circular(20),
                             ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.location_on_outlined,
-                                  color: isSelected
-                                      ? AppColors.secondary
-                                      : AppColors.textSecondary,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    cinema.name,
-                                    style: TextStyle(
-                                      color: isSelected
-                                          ? AppColors.secondary
-                                          : AppColors.textPrimary,
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                                if (isSelected)
-                                  const Icon(Icons.check_circle,
-                                      color: AppColors.secondary, size: 20),
-                              ],
+                            child: Text(
+                              district,
+                              style: TextStyle(
+                                color: isActive
+                                    ? Colors.white
+                                    : AppColors.textSecondary,
+                                fontWeight: isActive
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         );
@@ -436,9 +455,94 @@ class _BookingScreenState extends State<BookingScreen> {
                     ),
                   ),
 
-                  // ── Bước 3: Chọn giờ chiếu (hiện sau khi chọn rạp) ──
+                  // ── Bước 4: Chọn rạp ──
+                  if (_selectedDistrict != null) ...[
+                    _buildStepHeader('4', 'Chọn rạp chiếu'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      child: Column(
+                        children: _filteredDistrictCinemas.map((cinema) {
+                          final isSelected = cinema.name == _selectedCinema;
+                          return GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                _selectedCinema = cinema.name;
+                                _selectedTime = null;
+                                _selectedSeats.clear();
+                                _bookedSeats = {};
+                              });
+                            },
+                            child: Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AppColors.secondary.withOpacity(0.15)
+                                    : AppColors.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? AppColors.secondary
+                                      : Colors.transparent,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.location_on_outlined,
+                                    color: isSelected
+                                        ? AppColors.secondary
+                                        : AppColors.textSecondary,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cinema.name,
+                                          style: TextStyle(
+                                            color: isSelected
+                                                ? AppColors.secondary
+                                                : AppColors.textPrimary,
+                                            fontWeight: isSelected
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${cinema.roomCount} phòng chiếu',
+                                          style: const TextStyle(
+                                            color: AppColors.textSecondary,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    const Icon(Icons.check_circle,
+                                        color: AppColors.secondary, size: 20),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+
+                  // ── Bước 5: Chọn giờ chiếu (hiện sau khi chọn rạp) ──
                   if (_selectedCinema != null) ...[
-                    _buildStepHeader('3', 'Chọn giờ chiếu'),
+                    _buildStepHeader('5', 'Chọn giờ chiếu'),
                     Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 4),
@@ -480,9 +584,9 @@ class _BookingScreenState extends State<BookingScreen> {
                     ),
                   ],
 
-                  // ── Bước 4: Chọn ghế (hiện sau khi chọn giờ) ──
+                  // ── Bước 6: Chọn ghế (hiện sau khi chọn giờ) ──
                   if (_selectedTime != null) ...[
-                    _buildStepHeader('4', 'Chọn ghế'),
+                    _buildStepHeader('6', 'Chọn ghế'),
                     // Màn hình chiếu
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),

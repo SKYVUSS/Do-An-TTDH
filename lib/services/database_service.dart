@@ -6,6 +6,8 @@ import '../models/user.dart';
 import '../models/booking.dart';
 import '../models/movie.dart';
 import '../models/comment.dart';
+import '../models/showtime.dart';
+import '../models/movie_request.dart';
 
 /// Service gọi REST API kết nối MySQL
 class DatabaseService {
@@ -192,15 +194,160 @@ class DatabaseService {
     await http.delete(Uri.parse('$_base/api/movies_db/$id'));
   }
 
+  // ─── SHOWTIMES ──────────────────────────────────────────
+
+  static Future<List<Showtime>> getShowtimes() async {
+    final res = await http.get(Uri.parse('$_base/api/showtimes'));
+    if (res.statusCode != 200) return [];
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return [];
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(Showtime.fromJson)
+        .toList();
+  }
+
+  static Future<int> addShowtime(Map<String, dynamic> data) async {
+    final res = await http.post(
+      Uri.parse('$_base/api/showtimes'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(data),
+    );
+    if (res.statusCode != 201) {
+      throw Exception(jsonDecode(res.body)['error'] ?? 'Lỗi thêm lịch chiếu');
+    }
+    return (jsonDecode(res.body)['id'] as int?) ?? 0;
+  }
+
+  static Future<void> updateShowtime(int id, Map<String, dynamic> data) async {
+    final res = await http.put(
+      Uri.parse('$_base/api/showtimes/$id'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(data),
+    );
+    if (res.statusCode != 200) {
+      throw Exception(
+          jsonDecode(res.body)['error'] ?? 'Lỗi cập nhật lịch chiếu');
+    }
+  }
+
+  static Future<void> deleteShowtime(int id) async {
+    final res = await http.delete(Uri.parse('$_base/api/showtimes/$id'));
+    if (res.statusCode != 200 && res.statusCode != 204) {
+      throw Exception(jsonDecode(res.body)['error'] ?? 'Lỗi xóa lịch chiếu');
+    }
+  }
+
+  // ─── MOVIE REQUESTS ─────────────────────────────────────
+
+  static Future<List<MovieRequest>> getMovieRequestsByEmail(
+      String email) async {
+    final uri = Uri.parse('$_base/api/movie-requests').replace(
+      queryParameters: {'email': email},
+    );
+    final res = await http.get(uri);
+    if (res.statusCode != 200) return [];
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return [];
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(MovieRequest.fromJson)
+        .toList();
+  }
+
+  static Future<void> createMovieRequest({
+    required String userEmail,
+    required String userName,
+    required String requestedMovieTitle,
+    required String preferredCinema,
+    String note = '',
+  }) async {
+    final res = await http.post(
+      Uri.parse('$_base/api/movie-requests'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'userEmail': userEmail,
+        'userName': userName,
+        'requestedMovieTitle': requestedMovieTitle,
+        'preferredCinema': preferredCinema,
+        'note': note,
+      }),
+    );
+    if (res.statusCode != 201) {
+      throw Exception(jsonDecode(res.body)['error'] ?? 'Không thể gửi đề xuất');
+    }
+  }
+
+  static Future<List<MovieRequest>> getAdminMovieRequests({
+    String? status,
+  }) async {
+    final uri = Uri.parse('$_base/api/admin/movie-requests').replace(
+      queryParameters:
+          status == null || status.isEmpty ? null : {'status': status},
+    );
+    final res = await http.get(uri);
+    if (res.statusCode != 200) return [];
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return [];
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(MovieRequest.fromJson)
+        .toList();
+  }
+
+  static Future<void> assignMovieRequest(int requestId,
+      {required Map<String, dynamic> assignment}) async {
+    final res = await http.put(
+      Uri.parse('$_base/api/admin/movie-requests/$requestId/assign'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(assignment),
+    );
+    if (res.statusCode != 200) {
+      throw Exception(jsonDecode(res.body)['error'] ?? 'Không thể gắn phim');
+    }
+  }
+
+  static Future<void> rejectMovieRequest(int requestId,
+      {String reason = ''}) async {
+    final res = await http.put(
+      Uri.parse('$_base/api/admin/movie-requests/$requestId/reject'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'reason': reason}),
+    );
+    if (res.statusCode != 200) {
+      throw Exception(jsonDecode(res.body)['error'] ?? 'Không thể từ chối');
+    }
+  }
+
   // ─── COMMENTS ───────────────────────────────────────────
 
   static Future<List<Comment>> getComments(int movieId) async {
     final res =
         await http.get(Uri.parse('$_base/api/comments?movieId=$movieId'));
-    final list = jsonDecode(res.body) as List;
-    return list
-        .map((e) => Comment.fromJson(e as Map<String, dynamic>))
-        .toList();
+
+    if (res.statusCode != 200) {
+      return [];
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is List) {
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(Comment.fromJson)
+          .toList();
+    }
+
+    if (decoded is Map<String, dynamic>) {
+      final data = decoded['data'] ?? decoded['comments'];
+      if (data is List) {
+        return data
+            .whereType<Map<String, dynamic>>()
+            .map(Comment.fromJson)
+            .toList();
+      }
+    }
+
+    return [];
   }
 
   static Future<Comment> addComment({
@@ -219,11 +366,19 @@ class DatabaseService {
         'content': content,
       }),
     );
+
+    if (res.statusCode != 201 && res.statusCode != 200) {
+      throw Exception('Không thể gửi bình luận');
+    }
+
     return Comment.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   static Future<void> deleteComment(int id) async {
-    await http.delete(Uri.parse('$_base/api/comments/$id'));
+    final res = await http.delete(Uri.parse('$_base/api/comments/$id'));
+    if (res.statusCode != 200 && res.statusCode != 204) {
+      throw Exception('Không thể xóa bình luận');
+    }
   }
 
   // ─── HELPERS ────────────────────────────────────────────

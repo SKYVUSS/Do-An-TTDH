@@ -8,6 +8,7 @@ import '../utils/constants.dart';
 import '../widgets/movie_image.dart';
 import '../widgets/video_player_widget.dart';
 import 'booking_screen.dart';
+import 'movie_request_screen.dart';
 
 /// Màn hình chi tiết phim
 class DetailScreen extends StatefulWidget {
@@ -349,6 +350,39 @@ class _DetailScreenState extends State<DetailScreen> {
                         'Đặt vé',
                         style: TextStyle(
                           color: AppColors.secondary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1B1B1B),
+                        side: const BorderSide(color: AppColors.accentColor),
+                      ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => MovieRequestScreen(
+                              initialMovieTitle: widget.movie.title,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.campaign_outlined,
+                        color: AppColors.accentColor,
+                      ),
+                      label: const Text(
+                        'Đề xuất phim cho rạp',
+                        style: TextStyle(
+                          color: AppColors.accentColor,
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
                         ),

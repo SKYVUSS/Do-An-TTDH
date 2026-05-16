@@ -3,6 +3,7 @@ class Showtime {
   final int movieId;
   final String movieTitle;
   final String cinema;
+  final String roomName;
   final String showDate;
   final String showTime;
   final double price;
@@ -12,6 +13,7 @@ class Showtime {
     required this.movieId,
     required this.movieTitle,
     required this.cinema,
+    required this.roomName,
     required this.showDate,
     required this.showTime,
     required this.price,
@@ -22,6 +24,7 @@ class Showtime {
         movieId: j['movie_id'] ?? 0,
         movieTitle: j['movie_title'] ?? '',
         cinema: j['cinema'] ?? '',
+        roomName: j['room_name'] ?? 'Room 1',
         showDate: j['show_date'] ?? '',
         showTime: j['show_time'] ?? '',
         price: (j['price'] ?? 75000).toDouble(),
@@ -31,6 +34,7 @@ class Showtime {
         'movieId': movieId,
         'movieTitle': movieTitle,
         'cinema': cinema,
+        'roomName': roomName,
         'showDate': showDate,
         'showTime': showTime,
         'price': price,

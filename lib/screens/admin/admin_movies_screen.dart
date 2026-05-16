@@ -1,8 +1,11 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/material.dart';
 import '../../models/movie.dart';
 import '../../services/database_service.dart';
 import '../../services/movie_service.dart';
 import '../../utils/constants.dart';
+import '../../utils/vietnamese_utils.dart';
 import '../../widgets/movie_image.dart';
 
 class AdminMoviesScreen extends StatefulWidget {
@@ -17,6 +20,7 @@ class _AdminMoviesScreenState extends State<AdminMoviesScreen> {
   List<Movie> _dbMovies = [];
   bool _loading = true;
   String _searchQuery = '';
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -77,15 +81,27 @@ class _AdminMoviesScreenState extends State<AdminMoviesScreen> {
     }
   }
 
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      setState(() => _searchQuery = value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final allMovies = [
       ..._jsonMovies.where((m) =>
-          _searchQuery.isEmpty ||
-          m.title.toLowerCase().contains(_searchQuery.toLowerCase())),
+          _searchQuery.isEmpty || vietnameseContains(m.title, _searchQuery)),
       ..._dbMovies.where((m) =>
-          _searchQuery.isEmpty ||
-          m.title.toLowerCase().contains(_searchQuery.toLowerCase())),
+          _searchQuery.isEmpty || vietnameseContains(m.title, _searchQuery)),
     ];
 
     return Scaffold(
@@ -103,7 +119,7 @@ class _AdminMoviesScreenState extends State<AdminMoviesScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final searchField = TextField(
-                  onChanged: (v) => setState(() => _searchQuery = v),
+                  onChanged: _onSearchChanged,
                   style: const TextStyle(color: AppColors.textPrimary),
                   decoration: InputDecoration(
                     hintText: 'Tìm kiếm...',

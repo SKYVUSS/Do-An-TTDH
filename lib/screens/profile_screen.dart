@@ -4,6 +4,7 @@ import '../utils/constants.dart';
 import 'my_bookings_screen.dart';
 import 'favorite_screen.dart';
 import 'watch_history_screen.dart';
+import 'movie_request_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final VoidCallback? onAuthChanged;
@@ -230,6 +231,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             context,
                             MaterialPageRoute(
                                 builder: (_) => const MyBookingsScreen()),
+                          ),
+                        ),
+                        _buildDivider(),
+                        _buildMenuItem(
+                          icon: Icons.campaign_rounded,
+                          iconColor: const Color(0xFF5DADE2),
+                          label: 'Đề xuất phim theo rạp',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const MovieRequestScreen()),
                           ),
                         ),
                       ]),

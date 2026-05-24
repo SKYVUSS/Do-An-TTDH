@@ -20,8 +20,11 @@ class _AdminBookingsScreenState extends State<AdminBookingsScreen> {
     _bookingsFuture = DatabaseService.getAllBookings();
   }
 
-  void _refresh() =>
-      setState(() => _bookingsFuture = DatabaseService.getAllBookings());
+  void _refresh() {
+    setState(() {
+      _bookingsFuture = DatabaseService.getAllBookings();
+    });
+  }
 
   Future<void> _confirm(String id) async {
     await DatabaseService.confirmBooking(id);

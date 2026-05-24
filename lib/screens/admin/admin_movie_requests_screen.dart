@@ -70,12 +70,15 @@ class _AdminMovieRequestsScreenState extends State<AdminMovieRequestsScreen> {
 
     final formKey = GlobalKey<FormState>();
     int movieId = req.assignedMovieId ?? _movies.first.id;
-    String cinema = req.preferredCinema.isNotEmpty
-        ? req.preferredCinema
-        : cinemas.first.name;
-    String roomName = 'Room 1';
-    final dateCtrl = TextEditingController(text: _today());
-    final timeCtrl = TextEditingController(text: '19:00');
+    String cinema = req.assignedCinema ??
+        (req.preferredCinema.isNotEmpty
+            ? req.preferredCinema
+            : cinemas.first.name);
+    String roomName = req.assignedRoomName ?? 'Room 1';
+    final dateCtrl =
+        TextEditingController(text: req.assignedShowDate ?? _today());
+    final timeCtrl =
+        TextEditingController(text: req.assignedShowTime ?? '19:00');
     final priceCtrl = TextEditingController(text: '75000');
 
     final ok = await showDialog<bool>(
@@ -86,8 +89,9 @@ class _AdminMovieRequestsScreenState extends State<AdminMovieRequestsScreen> {
           if (!rooms.contains(roomName)) roomName = rooms.first;
           return AlertDialog(
             backgroundColor: AppColors.surface,
-            title: const Text('Duyệt và gắn lịch chiếu',
-                style: TextStyle(color: AppColors.textPrimary)),
+            title: Text(
+                req.isAssigned ? 'Sửa lịch chiếu' : 'Duyệt và gắn lịch chiếu',
+                style: const TextStyle(color: AppColors.textPrimary)),
             content: SizedBox(
               width: 520,
               child: Form(
@@ -315,13 +319,12 @@ class _AdminMovieRequestsScreenState extends State<AdminMovieRequestsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Text('Đề xuất phim từ khách',
-                    style: AppTextStyles.heading1),
-                const Spacer(),
-                SizedBox(
-                  width: 180,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 680;
+
+                final filter = SizedBox(
+                  width: compact ? double.infinity : 180,
                   child: DropdownButtonFormField<String>(
                     value: _statusFilter,
                     dropdownColor: AppColors.surface,
@@ -342,14 +345,45 @@ class _AdminMovieRequestsScreenState extends State<AdminMovieRequestsScreen> {
                       _load();
                     },
                   ),
-                ),
-                IconButton(
-                  onPressed: _load,
-                  icon:
-                      const Icon(Icons.refresh, color: AppColors.textSecondary),
-                  tooltip: 'Làm mới',
-                ),
-              ],
+                );
+
+                if (compact) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Đề xuất phim từ khách',
+                          style: AppTextStyles.heading1),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: filter),
+                          IconButton(
+                            onPressed: _load,
+                            icon: const Icon(Icons.refresh,
+                                color: AppColors.textSecondary),
+                            tooltip: 'Làm mới',
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    const Text('Đề xuất phim từ khách',
+                        style: AppTextStyles.heading1),
+                    const Spacer(),
+                    filter,
+                    IconButton(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh,
+                          color: AppColors.textSecondary),
+                      tooltip: 'Làm mới',
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -442,29 +476,36 @@ class _AdminMovieRequestsScreenState extends State<AdminMovieRequestsScreen> {
                                           color: Colors.redAccent,
                                           fontSize: 12),
                                     ),
-                                  if (r.isPending) ...[
+                                  if (r.isPending || r.isAssigned) ...[
                                     const SizedBox(height: 8),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
+                                    Wrap(
+                                      alignment: WrapAlignment.end,
+                                      runSpacing: 8,
+                                      spacing: 8,
                                       children: [
-                                        OutlinedButton.icon(
-                                          onPressed: () => _reject(r),
-                                          icon: const Icon(Icons.close,
-                                              color: Colors.red, size: 16),
-                                          label: const Text('Từ chối',
-                                              style:
-                                                  TextStyle(color: Colors.red)),
-                                        ),
-                                        const SizedBox(width: 8),
+                                        if (r.isPending)
+                                          OutlinedButton.icon(
+                                            onPressed: () => _reject(r),
+                                            icon: const Icon(Icons.close,
+                                                color: Colors.red, size: 16),
+                                            label: const Text('Từ chối',
+                                                style: TextStyle(
+                                                    color: Colors.red)),
+                                          ),
                                         ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor:
                                                 AppColors.secondary,
                                           ),
                                           onPressed: () => _assign(r),
-                                          icon:
-                                              const Icon(Icons.check, size: 16),
-                                          label: const Text('Duyệt & gắn lịch'),
+                                          icon: Icon(
+                                              r.isAssigned
+                                                  ? Icons.edit
+                                                  : Icons.check,
+                                              size: 16),
+                                          label: Text(r.isAssigned
+                                              ? 'Sửa lịch'
+                                              : 'Duyệt & gắn lịch'),
                                         ),
                                       ],
                                     )

@@ -66,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             const SizedBox(height: 48),
             const Text(
-              'Movie App',
+              'Đồ Án TTĐH',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 32,

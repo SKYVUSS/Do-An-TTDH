@@ -7,18 +7,19 @@
  *   node api_server.js
  */
 
+require('dotenv').config();
 const http = require('http');
 const mysql = require('mysql2/promise');
 
-const PORT = 3000;
+const PORT = process.env.API_PORT || 3000;
 
 // ─── KẾT NỐI MYSQL ─────────────────────────────────────────
-// Thay đổi user/password cho khớp với MySQL Workbench của bạn
+// Cấu hình trong file .env (xem .env.example)
 const pool = mysql.createPool({
-  host: 'localhost',
-  user: 'root',
-  password: 'skyvuss27@',   // mật khẩu MySQL
-  database: 'movie_app',
+  host:     process.env.DB_HOST     || 'localhost',
+  user:     process.env.DB_USER     || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME     || 'movie_app',
   waitForConnections: true,
   connectionLimit: 10,
   charset: 'utf8mb4',
@@ -394,21 +395,29 @@ async function handleRequest(req, res) {
           await conn.rollback();
           return sendJSON(res, 404, { error: 'Không tìm thấy đề xuất' });
         }
+        
+        const existingReq = reqRows[0];
+        let showtimeId = null;
 
-        const [showtimeResult] = await conn.query(
-          `INSERT INTO showtimes
-            (movie_id, movie_title, cinema, room_name, show_date, show_time, price)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [
-            b.movieId,
-            b.movieTitle,
-            b.cinema,
-            b.roomName,
-            b.showDate,
-            b.showTime,
-            b.price || 75000,
-          ]
-        );
+        if (existingReq.status === 'assigned' && existingReq.assigned_showtime_id) {
+            // Update existing showtime
+            showtimeId = existingReq.assigned_showtime_id;
+            await conn.query(
+                `UPDATE showtimes
+                    SET movie_id = ?, movie_title = ?, cinema = ?, room_name = ?, show_date = ?, show_time = ?, price = ?
+                 WHERE id = ?`,
+                [b.movieId, b.movieTitle, b.cinema, b.roomName, b.showDate, b.showTime, b.price || 75000, showtimeId]
+            );
+        } else {
+            // Insert new showtime
+            const [showtimeResult] = await conn.query(
+              `INSERT INTO showtimes
+                (movie_id, movie_title, cinema, room_name, show_date, show_time, price)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [b.movieId, b.movieTitle, b.cinema, b.roomName, b.showDate, b.showTime, b.price || 75000]
+            );
+            showtimeId = showtimeResult.insertId;
+        }
 
         await conn.query(
           `UPDATE movie_requests
@@ -430,7 +439,7 @@ async function handleRequest(req, res) {
             b.roomName,
             b.showDate,
             b.showTime,
-            showtimeResult.insertId,
+            showtimeId,
             requestId,
           ]
         );
@@ -438,7 +447,7 @@ async function handleRequest(req, res) {
         await conn.commit();
         return sendJSON(res, 200, {
           message: 'Đã duyệt đề xuất và gắn lịch chiếu',
-          showtimeId: showtimeResult.insertId,
+          showtimeId: showtimeId,
         });
       } catch (e) {
         await conn.rollback();
@@ -493,6 +502,80 @@ async function handleRequest(req, res) {
       const id = parseInt(url.split('/').pop());
       await pool.query('DELETE FROM comments WHERE id = ?', [id]);
       return sendJSON(res, 200, { message: 'Đã xóa bình luận' });
+    }
+
+    // ─── DỮ LIỆU KHÔNG GIAN (GIS) ─────────────────────────
+
+    // GET /api/cinemas/geojson — Trả về toàn bộ rạp dạng GeoJSON FeatureCollection
+    if (req.method === 'GET' && url === '/api/cinemas/geojson') {
+      const [rows] = await pool.query(
+        `SELECT id, name, address, city, district,
+                ST_X(location) AS lng, ST_Y(location) AS lat,
+                time_slots, room_count
+         FROM cinemas ORDER BY city, name`
+      );
+      const geojson = {
+        type: 'FeatureCollection',
+        features: rows.map(r => ({
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: [r.lng, r.lat],
+          },
+          properties: {
+            id:         r.id,
+            name:       r.name,
+            address:    r.address,
+            city:       r.city,
+            district:   r.district,
+            time_slots: typeof r.time_slots === 'string' ? JSON.parse(r.time_slots) : r.time_slots,
+            room_count: r.room_count,
+          },
+        })),
+      };
+      res.writeHead(200, { 'Content-Type': 'application/geo+json; charset=utf-8' });
+      return res.end(JSON.stringify(geojson));
+    }
+
+    // GET /api/cinemas/geojson/nearby?lat=X&lng=Y&radius=R
+    // Truy vấn không gian: tìm rạp trong bán kính R km từ điểm (lat, lng)
+    if (req.method === 'GET' && url.startsWith('/api/cinemas/geojson/nearby')) {
+      const p = new URL(req.url, 'http://localhost');
+      const lat    = parseFloat(p.searchParams.get('lat'));
+      const lng    = parseFloat(p.searchParams.get('lng'));
+      const radius = parseFloat(p.searchParams.get('radius') || '5'); // km
+      if (isNaN(lat) || isNaN(lng)) return sendJSON(res, 400, { error: 'Thiếu lat/lng' });
+
+      const [rows] = await pool.query(
+        `SELECT id, name, address, city, district,
+                ST_X(location) AS lng, ST_Y(location) AS lat,
+                time_slots, room_count,
+                ROUND(ST_Distance_Sphere(location, ST_GeomFromText(?)) / 1000, 2) AS distance_km
+         FROM cinemas
+         WHERE ST_Distance_Sphere(location, ST_GeomFromText(?)) <= ?
+         ORDER BY distance_km`,
+        [`POINT(${lng} ${lat})`, `POINT(${lng} ${lat})`, radius * 1000]
+      );
+      const geojson = {
+        type: 'FeatureCollection',
+        query: { lat, lng, radius_km: radius },
+        features: rows.map(r => ({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [r.lng, r.lat] },
+          properties: {
+            id:          r.id,
+            name:        r.name,
+            address:     r.address,
+            city:        r.city,
+            district:    r.district,
+            time_slots:  typeof r.time_slots === 'string' ? JSON.parse(r.time_slots) : r.time_slots,
+            room_count:  r.room_count,
+            distance_km: r.distance_km,
+          },
+        })),
+      };
+      res.writeHead(200, { 'Content-Type': 'application/geo+json; charset=utf-8' });
+      return res.end(JSON.stringify(geojson));
     }
 
     sendJSON(res, 404, { error: 'Endpoint không tồn tại' });

@@ -7,15 +7,16 @@
  * 2. Chạy: node image_server.js
  * 3. Server sẽ chạy trên cổng 8888
  * 
- * Tác giả: Nhóm 8 - Bài tập lớn môn Đa nền tảng
+ * Tác giả: Nhóm 8 - Đồ Án TTĐH
  */
 
+require('dotenv').config();
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 // Cổng server
-const PORT = 8888;
+const PORT = process.env.MEDIA_PORT || 8888;
 
 // Đường dẫn thư mục assets - sử dụng đường dẫn tương đối
 // Mặc định: thư mục assets của React Native project cùng cấp
@@ -74,25 +75,39 @@ function handleRequest(req, res) {
         // Lấy MIME type từ extension
         const ext = path.extname(filePath).toLowerCase();
         const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
+        const fileSize = stats.size;
+        const rangeHeader = req.headers['range'];
 
-        // Đọc và trả về file
-        const readStream = fs.createReadStream(filePath);
-        
-        res.writeHead(200, {
-            'Content-Type': mimeType,
-            'Content-Length': stats.size,
-            'Cache-Control': 'public, max-age=3600', // Cache 1 giờ
-        });
+        // Hỗ trợ HTTP Range requests (bắt buộc để Chrome phát video)
+        if (rangeHeader) {
+            const parts = rangeHeader.replace(/bytes=/, '').split('-');
+            const start = parseInt(parts[0], 10);
+            const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+            const chunkSize = end - start + 1;
 
-        readStream.pipe(res);
-
-        readStream.on('error', (error) => {
-            console.error(`[ERROR] Lỗi đọc file: ${error.message}`);
-            res.writeHead(500, { 'Content-Type': 'text/plain' });
-            res.end('Internal Server Error');
-        });
-
-        console.log(`[200] ${mimeType}: ${urlPath}`);
+            res.writeHead(206, {
+                'Content-Type': mimeType,
+                'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+                'Accept-Ranges': 'bytes',
+                'Content-Length': chunkSize,
+                'Cache-Control': 'public, max-age=3600',
+            });
+            fs.createReadStream(filePath, { start, end }).pipe(res);
+            console.log(`[206] ${mimeType} range=${start}-${end}: ${urlPath}`);
+        } else {
+            res.writeHead(200, {
+                'Content-Type': mimeType,
+                'Content-Length': fileSize,
+                'Accept-Ranges': 'bytes',
+                'Cache-Control': 'public, max-age=3600',
+            });
+            const readStream = fs.createReadStream(filePath);
+            readStream.pipe(res);
+            readStream.on('error', (error) => {
+                console.error(`[ERROR] Lỗi đọc file: ${error.message}`);
+            });
+            console.log(`[200] ${mimeType}: ${urlPath}`);
+        }
     });
 }
 
